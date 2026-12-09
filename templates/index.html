@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CAD Auditor — Normativa Edomex</title>
+    <style>
+        :root {
+            --gris-fondo: #2B2D30;
+            --gris-panel: #383A3E;
+            --amarillo: #F5B800;
+            --amarillo-hover: #D9A300;
+            --negro: #121314;
+            --texto-claro: #EAEAEA;
+            --texto-tenue: #A0A4AB;
+            --verde-ok: #2ECC71;
+            --rojo-err: #E74C3C;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+
+        body {
+            display: flex;
+            min-height: 100vh;
+            background-color: var(--gris-fondo);
+            color: var(--texto-claro);
+        }
+
+        .sidebar {
+            width: 320px;
+            background-color: var(--negro);
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            border-right: 3px solid var(--amarillo);
+        }
+
+        .brand {
+            font-size: 1.4rem;
+            font-weight: 800;
+            color: var(--amarillo);
+            letter-spacing: 0.5px;
+            margin-bottom: 6px;
+        }
+
+        .subtitle {
+            font-size: 0.85rem;
+            color: var(--texto-tenue);
+            margin-bottom: 30px;
+        }
+
+        .section-title {
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            color: var(--amarillo);
+            font-weight: 700;
+            margin-bottom: 12px;
+            letter-spacing: 1px;
+        }
+
+        .upload-box {
+            background-color: var(--gris-panel);
+            border: 2px dashed var(--amarillo);
+            border-radius: 8px;
+            padding: 20px;
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        input[type="file"] {
+            width: 100%;
+            color: var(--texto-claro);
+            font-size: 0.85rem;
+            margin-bottom: 15px;
+        }
+
+        .btn-auditar {
+            width: 100%;
+            background-color: var(--amarillo);
+            color: var(--negro);
+            font-weight: 800;
+            border: none;
+            padding: 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.95rem;
+            transition: background 0.2s;
+        }
+
+        .btn-auditar:hover { background-color: var(--amarillo-hover); }
+
+        .norma-badge {
+            margin-top: auto;
+            background-color: var(--gris-panel);
+            padding: 12px;
+            border-left: 4px solid var(--amarillo);
+            font-size: 0.8rem;
+            color: var(--texto-tenue);
+        }
+
+        .main-content {
+            flex: 1;
+            padding: 36px;
+            overflow-y: auto;
+        }
+
+        .header-main {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #4A4D52;
+            padding-bottom: 18px;
+            margin-bottom: 28px;
+        }
+
+        .header-main h1 { font-size: 1.8rem; font-weight: 700; }
+
+        .tag-edomex {
+            background-color: var(--amarillo);
+            color: var(--negro);
+            font-weight: 700;
+            padding: 6px 14px;
+            border-radius: 4px;
+            font-size: 0.85rem;
+        }
+
+        .grid-resultados {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 20px;
+            margin-bottom: 35px;
+        }
+
+        .card {
+            background-color: var(--gris-panel);
+            border-radius: 8px;
+            padding: 20px;
+            border-top: 4px solid var(--amarillo);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+        }
+
+        .card.ok { border-top-color: var(--verde-ok); }
+        .card.fail { border-top-color: var(--rojo-err); }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .capa-name { font-weight: 700; font-size: 1.1rem; color: var(--amarillo); }
+
+        .status-pill {
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-weight: 800;
+        }
+
+        .status-pill.ok { background: rgba(46, 204, 113, 0.2); color: var(--verde-ok); }
+        .status-pill.fail { background: rgba(231, 76, 60, 0.2); color: var(--rojo-err); }
+
+        .medida { font-size: 1.25rem; font-weight: 700; margin-bottom: 8px; }
+        .detalle { font-size: 0.85rem; color: var(--texto-tenue); }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background-color: var(--gris-panel);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        th {
+            background-color: var(--negro);
+            color: var(--amarillo);
+            text-align: left;
+            padding: 12px 16px;
+            font-size: 0.85rem;
+        }
+
+        td {
+            padding: 12px 16px;
+            border-bottom: 1px solid #4A4D52;
+            font-size: 0.9rem;
+        }
+
+        .empty-state {
+            background-color: var(--gris-panel);
+            border-left: 5px solid var(--amarillo);
+            padding: 24px;
+            border-radius: 6px;
+            margin-bottom: 35px;
+        }
+    </style>
+</head>
+<body>
+
+    <aside class="sidebar">
+        <div class="brand">📐 CAD AUDITOR</div>
+        <div class="subtitle">Verificación Automática de Planos</div>
+
+        <div class="section-title">1. Cargar Plano (.DXF)</div>
+        <form method="POST" enctype="multipart/form-data" class="upload-box">
+            <input type="file" name="plano" accept=".dxf" required>
+            <button type="submit" class="btn-auditar">AUDITAR PLANO</button>
+        </form>
+
+        <div class="norma-badge">
+            <strong>Base Normativa Activa:</strong><br>
+            Libro Quinto — Estado de México<br>
+            <em>Bot Vigilante: En espera</em>
+        </div>
+    </aside>
+
+    <main class="main-content">
+        <div class="header-main">
+            <h1>Panel de Inspección Técnica</h1>
+            <span class="tag-edomex">NORMATIVA EDOMEX</span>
+        </div>
+
+        {% if error %}
+            <div class="empty-state" style="border-left-color: var(--rojo-err);">
+                <strong>⚠️ Atención:</strong> {{ error }}
+            </div>
+        {% endif %}
+
+        {% if resultados is not none %}
+            <h2 class="section-title" style="margin-bottom: 16px;">Resultados para: {{ archivo_actual }}</h2>
+            {% if resultados|length == 0 %}
+                <div class="empty-state">
+                    No se detectaron polilíneas cerradas en las capas <strong>ESTACIONAMIENTO</strong> o <strong>HABITACIONES</strong>.
+                </div>
+            {% else %}
+                <div class="grid-resultados">
+                    {% for item in resultados %}
+                    <div class="card {{ 'ok' if item.cumple else 'fail' }}">
+                        <div class="card-header">
+                            <span class="capa-name">{{ item.capa }}</span>
+                            <span class="status-pill {{ 'ok' if item.cumple else 'fail' }}">
+                                {{ 'CUMPLE' if item.cumple else 'RECHAZADO' }}
+                            </span>
+                        </div>
+                        <div class="medida">{{ item.medidas }}</div>
+                        <div class="detalle">{{ item.detalle }}</div>
+                    </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% else %}
+            <div class="empty-state">
+                👈 Sube tu archivo <strong>plano_proyecto.dxf</strong> en el panel izquierdo para ejecutar la auditoría geométrica.
+            </div>
+        {% endif %}
+
+        {% if svg_plano %}
+            <h2 class="section-title" style="margin-bottom: 12px;">Vista Previa Geométrica 2D</h2>
+            <div style="margin-bottom: 35px;">
+                {{ svg_plano | safe }}
+            </div>
+        {% endif %}
+
+        <h2 class="section-title" style="margin-bottom: 12px;">Historial Reciente (SQLite)</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Archivo</th>
+                    <th>Fecha</th>
+                    <th>Elementos</th>
+                    <th>Aprobados</th>
+                    <th>Rechazados</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in historial %}
+                <tr>
+                    <td><strong>{{ row.archivo }}</strong></td>
+                    <td>{{ row.fecha }}</td>
+                    <td>{{ row.total_elementos }}</td>
+                    <td style="color: var(--verde-ok); font-weight: bold;">{{ row.aprobados }}</td>
+                    <td style="color: var(--rojo-err); font-weight: bold;">{{ row.rechazados }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5" style="text-align: center; color: var(--texto-tenue);">Aún no hay auditorías guardadas.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </main>
+
+</body>
+</html>
