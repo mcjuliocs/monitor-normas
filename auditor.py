@@ -1,3 +1,10 @@
+import io
+from datetime import datetime
+from reportlab.lib.pagesizes import letter
+from reportlab.lib import colors
+from reportlab.pdfgen import canvas
+from reportlab.graphics.shapes import Drawing, Polygon as RLPolygon, String, Rect
+from reportlab.graphics import renderPDF
 import math
 import os
 import shutil
@@ -394,3 +401,173 @@ def generar_svg(poligonos, todas_x, todas_y):
     </svg>
     '''
     return svg
+
+def generar_reporte_pdf(ruta_archivo, capa_estac="", capa_hab="", capa_terreno="", capa_const="", escala_manual="auto"):
+    """Genera un Dictamen Técnico en PDF en memoria con resumen, dibujo 2D y artículos legales."""
+    resultados, _, nombre_unidad = auditar_plano(
+        ruta_archivo, capa_estac, capa_hab, capa_terreno, capa_const, escala_manual
+    )
+    normas_activas = obtener_normas_vigentes()
+    ruta_dxf, carpeta_temp = asegurar_archivo_dxf(ruta_archivo)
+
+    poligonos_pdf = []
+    todas_x, todas_y = [], []
+
+    try:
+        doc = ezdxf.readfile(ruta_dxf)
+        msp = doc.modelspace()
+        if escala_manual == "m":
+            factor_escala = 1.0
+        elif escala_manual == "cm":
+            factor_escala = 0.01
+        elif escala_manual == "mm":
+            factor_escala = 0.001
+        else:
+            factor_escala, _ = detectar_factor_escala(doc)
+
+        tareas = []
+        if capa_estac:
+            tareas.append(("ESTACIONAMIENTO", capa_estac))
+        if capa_hab and capa_hab != capa_estac:
+            tareas.append(("HABITACIONES", capa_hab))
+
+        for tipo_norma, capa in tareas:
+            regla = normas_activas[tipo_norma]
+            for poli_raw, _ in extraer_poligonos_de_capa(msp, capa):
+                med = evaluar_geometria_shapely(poli_raw, factor_escala)
+                if not med:
+                    continue
+                ancho, largo, area, cx, cy, puntos_m, _ = med
+                if tipo_norma == "HABITACIONES" and ancho < 0.80:
+                    continue
+                todas_x.extend([p[0] for p in puntos_m])
+                todas_y.extend([p[1] for p in puntos_m])
+                cumple = (ancho >= regla["ancho_min"] and largo >= regla["largo_min"]) if tipo_norma == "ESTACIONAMIENTO" else (area >= regla["area_min"])
+                poligonos_pdf.append({"puntos": puntos_m, "cumple": cumple, "tipo": "normal"})
+
+        if capa_terreno and capa_const:
+            polis_t, polis_c, meds_c = [], [], []
+            for p_raw, _ in extraer_poligonos_de_capa(msp, capa_terreno):
+                med = evaluar_geometria_shapely(p_raw, factor_escala)
+                if med:
+                    polis_t.append(med[6])
+                    todas_x.extend([p[0] for p in med[5]])
+                    todas_y.extend([p[1] for p in med[5]])
+                    poligonos_pdf.append({"puntos": med[5], "cumple": True, "tipo": "terreno"})
+            for p_raw, _ in extraer_poligonos_de_capa(msp, capa_const):
+                med = evaluar_geometria_shapely(p_raw, factor_escala)
+                if med:
+                    polis_c.append(med[6])
+                    meds_c.append(med)
+                    todas_x.extend([p[0] for p in med[5]])
+                    todas_y.extend([p[1] for p in med[5]])
+            if polis_t and polis_c:
+                area_t = unary_union(polis_t).area
+                area_c = unary_union(polis_c).area
+                pct_libre = ((max(area_t - area_c, 0)) / area_t) * 100
+                cumple_al = pct_libre >= normas_activas.get("AREA_LIBRE", {"area_min": 25.0})["area_min"]
+                for med in meds_c:
+                    poligonos_pdf.append({"puntos": med[5], "cumple": cumple_al, "tipo": "normal"})
+    finally:
+        if carpeta_temp:
+            shutil.rmtree(carpeta_temp, ignore_errors=True)
+
+    buffer = io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=letter)
+    ancho_pag, alto_pag = letter  # 612 x 792 pts
+
+    c.setFillColor(colors.HexColor("#121314"))
+    c.rect(0, alto_pag - 85, ancho_pag, 85, fill=1, stroke=0)
+    c.setFillColor(colors.HexColor("#F5B800"))
+    c.rect(0, alto_pag - 88, ancho_pag, 3, fill=1, stroke=0)
+
+    c.setFont("Helvetica-Bold", 20)
+    c.drawString(40, alto_pag - 42, "PlanoCheck")
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica", 10)
+    c.drawString(40, alto_pag - 60, "DICTAMEN TÉCNICO DE AUDITORÍA NORMATIVA — ESTADO DE MÉXICO")
+
+    fecha_str = datetime.now().strftime("%d/%m/%Y %H:%M")
+    c.setFillColor(colors.HexColor("#A0A4AB"))
+    c.setFont("Helvetica", 9)
+    c.drawRightString(ancho_pag - 40, alto_pag - 42, f"Fecha: {fecha_str}")
+    c.drawRightString(ancho_pag - 40, alto_pag - 56, f"Escala: {nombre_unidad}")
+
+    y = alto_pag - 115
+    nombre_plano = os.path.basename(ruta_archivo)
+    aprobados = sum(1 for r in resultados if r['cumple'])
+    rechazados = len(resultados) - aprobados
+
+    c.setFillColor(colors.HexColor("#121314"))
+    c.setFont("Helvetica-Bold", 12)
+    c.drawString(40, y, f"Archivo Auditado: {nombre_plano}")
+
+    y -= 22
+    c.setFont("Helvetica-Bold", 10)
+    c.setFillColor(colors.HexColor("#2ECC71"))
+    c.drawString(40, y, f"✔ APROBADOS: {aprobados}")
+    c.setFillColor(colors.HexColor("#E74C3C"))
+    c.drawString(160, y, f"✖ RECHAZADOS: {rechazados}")
+    c.setFillColor(colors.HexColor("#383A3E"))
+    c.drawString(290, y, f"TOTAL ELEMENTOS: {len(resultados)}")
+
+    y -= 15
+    if poligonos_pdf and todas_x and todas_y:
+        dibujo_w, dibujo_h = 532, 210
+        d = Drawing(dibujo_w, dibujo_h)
+        d.add(Rect(0, 0, dibujo_w, dibujo_h, fillColor=colors.HexColor("#18191B"), strokeColor=colors.HexColor("#4A4D52"), strokeWidth=1))
+
+        min_x, max_x = min(todas_x), max(todas_x)
+        min_y, max_y = min(todas_y), max(todas_y)
+        margen = 25
+        escala = min((dibujo_w - 2 * margen) / max(max_x - min_x, 1), (dibujo_h - 2 * margen) / max(max_y - min_y, 1))
+
+        for poli in poligonos_pdf:
+            pts_flat = []
+            for px, py in poli["puntos"]:
+                pts_flat.extend([margen + (px - min_x) * escala, margen + (py - min_y) * escala])
+
+            if poli["tipo"] == "terreno":
+                poly_shape = RLPolygon(pts_flat, fillColor=None, strokeColor=colors.HexColor("#F5B800"), strokeWidth=1.5, strokeDashArray=[4, 3])
+            else:
+                borde = colors.HexColor("#2ECC71") if poli["cumple"] else colors.HexColor("#E74C3C")
+                relleno = colors.Color(0.18, 0.8, 0.44, alpha=0.25) if poli["cumple"] else colors.Color(0.9, 0.3, 0.23, alpha=0.28)
+                poly_shape = RLPolygon(pts_flat, fillColor=relleno, strokeColor=borde, strokeWidth=1.5)
+            d.add(poly_shape)
+
+        renderPDF.draw(d, c, 40, y - dibujo_h)
+        y -= (dibujo_h + 25)
+
+    c.setFillColor(colors.HexColor("#121314"))
+    c.setFont("Helvetica-Bold", 11)
+    c.drawString(40, y, "DESGLOSE DE VERIFICACIÓN NORMATIVA:")
+    y -= 18
+
+    for item in resultados:
+        if y < 80:
+            c.showPage()
+            y = alto_pag - 50
+
+        estado_txt = "CUMPLE" if item["cumple"] else "RECHAZADO"
+        color_estado = colors.HexColor("#27AE60") if item["cumple"] else colors.HexColor("#C0392B")
+
+        c.setFillColor(color_estado)
+        c.setFont("Helvetica-Bold", 9.5)
+        c.drawString(40, y, f"[{estado_txt}]")
+
+        c.setFillColor(colors.HexColor("#121314"))
+        c.drawString(115, y, f"{item['capa']} — {item['medidas']}")
+
+        y -= 13
+        c.setFillColor(colors.HexColor("#555555"))
+        c.setFont("Helvetica", 8.5)
+        c.drawString(115, y, item["detalle"])
+        y -= 18
+
+    c.setFillColor(colors.HexColor("#7F8C8D"))
+    c.setFont("Helvetica-Oblique", 8)
+    c.drawString(40, 30, "Generado automáticamente por PlanoCheck — Herramienta de apoyo técnico para revisión normativa.")
+
+    c.save()
+    buffer.seek(0)
+    return buffer

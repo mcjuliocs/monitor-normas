@@ -1,9 +1,9 @@
 import os
 import sqlite3
 from datetime import datetime
-from flask import Flask, render_template, request
+from flask import Flask, render_template, request, send_file
 from werkzeug.utils import secure_filename
-from auditor import auditar_plano, obtener_capas_dxf, obtener_normas_vigentes
+from auditor import auditar_plano, obtener_capas_dxf, obtener_normas_vigentes, generar_reporte_pdf
 from vigilante_normas import ejecutar_vigilancia_y_actualizar
 
 app = Flask(__name__)
@@ -11,6 +11,30 @@ app.config['UPLOAD_FOLDER'] = 'uploads'
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 
 DB_NAME = 'auditorias.db'
+
+@app.route('/descargar_pdf', methods=['POST'])
+def descargar_pdf():
+    archivo_actual = request.form.get('archivo_actual', '')
+    capa_estac = request.form.get('capa_estac', '')
+    capa_hab = request.form.get('capa_hab', '')
+    capa_terreno = request.form.get('capa_terreno', '')
+    capa_const = request.form.get('capa_const', '')
+    escala_manual = request.form.get('escala_manual', 'auto')
+
+    ruta_archivo = os.path.join(app.config['UPLOAD_FOLDER'], archivo_actual)
+    if not archivo_actual or not os.path.exists(ruta_archivo):
+        return "El archivo expiró. Por favor vuelve a subirlo para generar el PDF.", 400
+
+    pdf_buffer = generar_reporte_pdf(
+        ruta_archivo, capa_estac, capa_hab, capa_terreno, capa_const, escala_manual
+    )
+    nombre_pdf = f"Dictamen_{os.path.splitext(archivo_actual)[0]}.pdf"
+    return send_file(
+        pdf_buffer,
+        as_attachment=True,
+        download_name=nombre_pdf,
+        mimetype='application/pdf'
+    )
 
 def init_db():
     conn = sqlite3.connect(DB_NAME)
@@ -50,7 +74,6 @@ def init_db():
             ]
         )
     else:
-        # Asegura que exista AREA_LIBRE si la tabla ya venía de la versión anterior
         cursor.execute('SELECT COUNT(*) FROM reglas_normativas WHERE tipo = "AREA_LIBRE"')
         if cursor.fetchone()[0] == 0:
             fecha_init = datetime.now().strftime("%Y-%m-%d %H:%M")

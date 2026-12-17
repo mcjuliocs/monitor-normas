@@ -1,0 +1,7 @@
+flask
+gunicorn
+ezdxf
+shapely
+pypdf
+requests
+reportlab
