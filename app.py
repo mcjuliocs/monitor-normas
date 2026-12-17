@@ -45,9 +45,19 @@ def init_db():
             'INSERT INTO reglas_normativas VALUES (?, ?, ?, ?, ?, ?)',
             [
                 ('ESTACIONAMIENTO', 2.50, 5.00, 0.0, 'Art. 142 - Cajones mínimos', fecha_init),
-                ('HABITACIONES', 0.0, 0.0, 9.00, 'Art. 89 - Habitabilidad mínima', fecha_init)
+                ('HABITACIONES', 0.0, 0.0, 9.00, 'Art. 89 - Habitabilidad mínima', fecha_init),
+                ('AREA_LIBRE', 0.0, 0.0, 25.0, 'PMDU Edomex - Área Libre mínima (%)', fecha_init)
             ]
         )
+    else:
+        # Asegura que exista AREA_LIBRE si la tabla ya venía de la versión anterior
+        cursor.execute('SELECT COUNT(*) FROM reglas_normativas WHERE tipo = "AREA_LIBRE"')
+        if cursor.fetchone()[0] == 0:
+            fecha_init = datetime.now().strftime("%Y-%m-%d %H:%M")
+            cursor.execute(
+                'INSERT INTO reglas_normativas VALUES (?, ?, ?, ?, ?, ?)',
+                ('AREA_LIBRE', 0.0, 0.0, 25.0, 'PMDU Edomex - Área Libre mínima (%)', fecha_init)
+            )
 
     conn.commit()
     conn.close()
@@ -60,6 +70,8 @@ def index():
     capas_disponibles = []
     capa_estac = ""
     capa_hab = ""
+    capa_terreno = ""
+    capa_const = ""
     escala_manual = "auto"
     unidad_detectada = ""
     error = None
@@ -79,9 +91,10 @@ def index():
             fecha_hoy = datetime.now().strftime("%Y-%m-%d %H:%M")
             conn.execute('UPDATE reglas_normativas SET ancho_min = 2.50, largo_min = 5.00, ultima_actualizacion = ? WHERE tipo = "ESTACIONAMIENTO"', (fecha_hoy,))
             conn.execute('UPDATE reglas_normativas SET area_min = 9.00, ultima_actualizacion = ? WHERE tipo = "HABITACIONES"', (fecha_hoy,))
+            conn.execute('UPDATE reglas_normativas SET area_min = 25.0, ultima_actualizacion = ? WHERE tipo = "AREA_LIBRE"', (fecha_hoy,))
             conn.commit()
             conn.close()
-            alerta_vigilante = {"cambio": False, "mensaje": "🔄 Reglas restauradas a los valores iniciales (Ancho 2.50m / Área 9.00m²)."}
+            alerta_vigilante = {"cambio": False, "mensaje": "🔄 Reglas restauradas a valores base (Cajón 2.50m / Hab 9.00m² / Área Libre 25%)."}
 
         elif accion == 'subir':
             file = request.files.get('plano')
@@ -95,7 +108,7 @@ def index():
                 file.save(ruta_archivo)
 
                 try:
-                    capas_disponibles, capa_estac, capa_hab, unidad_detectada = obtener_capas_dxf(ruta_archivo)
+                    capas_disponibles, capa_estac, capa_hab, capa_terreno, capa_const, unidad_detectada = obtener_capas_dxf(ruta_archivo)
                 except Exception as e:
                     error = f"Error al procesar el archivo CAD: {str(e)}"
 
@@ -103,11 +116,13 @@ def index():
             archivo_actual = request.form.get('archivo_actual')
             capa_estac = request.form.get('capa_estac', '')
             capa_hab = request.form.get('capa_hab', '')
+            capa_terreno = request.form.get('capa_terreno', '')
+            capa_const = request.form.get('capa_const', '')
             escala_manual = request.form.get('escala_manual', 'auto')
             ruta_archivo = os.path.join(app.config['UPLOAD_FOLDER'], archivo_actual)
 
             if os.path.exists(ruta_archivo):
-                capas_disponibles, _, _, unidad_detectada = obtener_capas_dxf(ruta_archivo)
+                capas_disponibles, _, _, _, _, unidad_detectada = obtener_capas_dxf(ruta_archivo)
             else:
                 error = "El archivo temporal expiró. Por favor súbelo de nuevo."
 
@@ -115,7 +130,7 @@ def index():
             ruta_archivo = os.path.join(app.config['UPLOAD_FOLDER'], archivo_actual)
             try:
                 resultados, svg_plano, unidad_detectada = auditar_plano(
-                    ruta_archivo, capa_estac, capa_hab, escala_manual
+                    ruta_archivo, capa_estac, capa_hab, capa_terreno, capa_const, escala_manual
                 )
 
                 if len(resultados) > 0:
@@ -149,6 +164,8 @@ def index():
         capas_disponibles=capas_disponibles,
         capa_estac=capa_estac,
         capa_hab=capa_hab,
+        capa_terreno=capa_terreno,
+        capa_const=capa_const,
         escala_manual=escala_manual,
         unidad_detectada=unidad_detectada,
         historial=historial,

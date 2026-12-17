@@ -48,7 +48,6 @@ def asegurar_archivo_dxf(ruta_archivo):
     return ruta_dxf_convertido, carpeta_salida
 
 def detectar_factor_escala(doc):
-    """Lee las unidades internas de AutoCAD ($INSUNITS) para convertir todo a metros."""
     insunits = doc.header.get('$INSUNITS', 0)
     if insunits == 4:
         return 0.001, "Milímetros (mm)"
@@ -61,7 +60,8 @@ def detectar_factor_escala(doc):
 def obtener_normas_vigentes():
     normas = {
         "ESTACIONAMIENTO": {"ancho_min": 2.50, "largo_min": 5.00, "area_min": 0.0, "articulo": "Art. 142 - Cajones mínimos"},
-        "HABITACIONES": {"ancho_min": 0.0, "largo_min": 0.0, "area_min": 9.00, "articulo": "Art. 89 - Habitabilidad mínima"}
+        "HABITACIONES": {"ancho_min": 0.0, "largo_min": 0.0, "area_min": 9.00, "articulo": "Art. 89 - Habitabilidad mínima"},
+        "AREA_LIBRE": {"ancho_min": 0.0, "largo_min": 0.0, "area_min": 25.0, "articulo": "PMDU / Libro Quinto - Área Libre mínima (%)"}
     }
     try:
         conn = sqlite3.connect(DB_NAME)
@@ -80,7 +80,6 @@ def obtener_normas_vigentes():
     return normas
 
 def obtener_capas_dxf(ruta_archivo):
-    """Detecta capas con polilíneas, líneas sueltas o bloques."""
     ruta_dxf, carpeta_temp = asegurar_archivo_dxf(ruta_archivo)
     try:
         doc = ezdxf.readfile(ruta_dxf)
@@ -92,23 +91,25 @@ def obtener_capas_dxf(ruta_archivo):
             capas_activas.add(entidad.dxf.layer)
 
         capas_ordenadas = sorted(list(capas_activas))
-        sugerencia_estac = ""
-        sugerencia_hab = ""
+        sug_estac, sug_hab, sug_terreno, sug_const = "", "", "", ""
 
         for capa in capas_ordenadas:
             c_lower = capa.lower()
-            if not sugerencia_estac and any(k in c_lower for k in ["estac", "cajon", "auto", "park", "vehic", "coch"]):
-                sugerencia_estac = capa
-            if not sugerencia_hab and any(k in c_lower for k in ["hab", "rec", "dorm", "cuarto", "sala", "muro"]):
-                sugerencia_hab = capa
+            if not sug_estac and any(k in c_lower for k in ["estac", "cajon", "auto", "park", "vehic", "coch"]):
+                sug_estac = capa
+            if not sug_hab and any(k in c_lower for k in ["hab", "rec", "dorm", "cuarto", "sala"]):
+                sug_hab = capa
+            if not sug_terreno and any(k in c_lower for k in ["terreno", "predio", "lote", "poligonal", "limite"]):
+                sug_terreno = capa
+            if not sug_const and any(k in c_lower for k in ["desplante", "const", "edif", "planta", "huella"]):
+                sug_const = capa
 
-        return capas_ordenadas, sugerencia_estac, sugerencia_hab, nombre_unidad
+        return capas_ordenadas, sug_estac, sug_hab, sug_terreno, sug_const, nombre_unidad
     finally:
         if carpeta_temp:
             shutil.rmtree(carpeta_temp, ignore_errors=True)
 
 def evaluar_geometria_shapely(poli, factor_escala):
-    """Escala un polígono de Shapely a metros y mide su rectángulo mínimo rotado y área."""
     if not poli.is_valid:
         poli = poli.buffer(0)
     if poli.is_empty:
@@ -120,7 +121,7 @@ def evaluar_geometria_shapely(poli, factor_escala):
 
     if not poli_m.is_valid:
         poli_m = poli_m.buffer(0)
-    if poli_m.is_empty or poli_m.area <= 0.05:  # Ignora micro-basura menor a 5 cm²
+    if poli_m.is_empty or poli_m.area <= 0.05:
         return None
 
     area_real = round(poli_m.area, 2)
@@ -138,10 +139,9 @@ def evaluar_geometria_shapely(poli, factor_escala):
     ancho = round(min(lado1, lado2), 2)
     largo = round(max(lado1, lado2), 2)
     centro = poli_m.representative_point()
-    return ancho, largo, area_real, centro.x, centro.y, puntos_m
+    return ancho, largo, area_real, centro.x, centro.y, puntos_m, poli_m
 
 def extraer_poligonos_de_capa(msp, capa_objetivo):
-    """Extrae polígonos de 3 fuentes: Polilíneas cerradas, Líneas sueltas unidas y Bloques (INSERT)."""
     if not capa_objetivo:
         return []
 
@@ -195,21 +195,13 @@ def extraer_poligonos_de_capa(msp, capa_objetivo):
 
     return poligonos_encontrados
 
-def auditar_plano(ruta_archivo, capa_estac="ESTACIONAMIENTO", capa_hab="HABITACIONES", escala_manual="auto"):
+def auditar_plano(ruta_archivo, capa_estac="", capa_hab="", capa_terreno="", capa_const="", escala_manual="auto"):
     normas_activas = obtener_normas_vigentes()
     ruta_dxf, carpeta_temp = asegurar_archivo_dxf(ruta_archivo)
 
     try:
         doc = ezdxf.readfile(ruta_dxf)
         msp = doc.modelspace()
-        factor_escala, nombre_unidad = detectar_factor_escala(doc)
-
-        resultados = []
-        poligonos_svg = []
-        todas_x = []
-        todas_y = []
-
-        tareas = []
 
         if escala_manual == "m":
             factor_escala, nombre_unidad = 1.0, "Metros (Forzado 1:1)"
@@ -220,6 +212,12 @@ def auditar_plano(ruta_archivo, capa_estac="ESTACIONAMIENTO", capa_hab="HABITACI
         else:
             factor_escala, nombre_unidad = detectar_factor_escala(doc)
 
+        resultados = []
+        poligonos_svg = []
+        todas_x = []
+        todas_y = []
+
+        tareas = []
         if capa_estac:
             tareas.append(("ESTACIONAMIENTO", capa_estac))
         if capa_hab and capa_hab != capa_estac:
@@ -234,23 +232,21 @@ def auditar_plano(ruta_archivo, capa_estac="ESTACIONAMIENTO", capa_hab="HABITACI
                 if medicion is None:
                     continue
 
-                ancho, largo, area, cx, cy, puntos_m = medicion
+                ancho, largo, area, cx, cy, puntos_m, _ = medicion
 
                 if tipo_norma == "HABITACIONES" and ancho < 0.80:
                     continue
 
-                xs = [p[0] for p in puntos_m]
-                ys = [p[1] for p in puntos_m]
-                todas_x.extend(xs)
-                todas_y.extend(ys)
+                todas_x.extend([p[0] for p in puntos_m])
+                todas_y.extend([p[1] for p in puntos_m])
 
                 if tipo_norma == "ESTACIONAMIENTO":
                     cumple = ancho >= regla["ancho_min"] and largo >= regla["largo_min"]
-                    detalle = f"[{origen}] Capa '{capa}' | Escala: {nombre_unidad} | Mínimo: {regla['ancho_min']}m x {regla['largo_min']}m ({regla['articulo']})"
+                    detalle = f"[{origen}] Capa '{capa}' | Mínimo: {regla['ancho_min']}m x {regla['largo_min']}m ({regla['articulo']})"
                     etiqueta = f"ESTAC ({ancho}x{largo}m)"
                 else:
                     cumple = area >= regla["area_min"]
-                    detalle = f"[{origen}] Capa '{capa}' | Escala: {nombre_unidad} | Mínimo: {regla['area_min']} m² ({regla['articulo']})"
+                    detalle = f"[{origen}] Capa '{capa}' | Mínimo: {regla['area_min']} m² ({regla['articulo']})"
                     etiqueta = f"HAB ({area} m²)"
 
                 resultados.append({
@@ -263,10 +259,69 @@ def auditar_plano(ruta_archivo, capa_estac="ESTACIONAMIENTO", capa_hab="HABITACI
                 poligonos_svg.append({
                     "puntos": puntos_m,
                     "cumple": cumple,
+                    "tipo": "normal",
                     "etiqueta": etiqueta,
                     "cx": cx,
                     "cy": cy
                 })
+
+        if capa_terreno and capa_const:
+            figs_terreno = extraer_poligonos_de_capa(msp, capa_terreno)
+            figs_const = extraer_poligonos_de_capa(msp, capa_const)
+
+            polis_terreno = []
+            for p_raw, _ in figs_terreno:
+                med = evaluar_geometria_shapely(p_raw, factor_escala)
+                if med:
+                    polis_terreno.append(med[6])
+                    todas_x.extend([p[0] for p in med[5]])
+                    todas_y.extend([p[1] for p in med[5]])
+                    poligonos_svg.append({
+                        "puntos": med[5],
+                        "cumple": True,
+                        "tipo": "terreno",
+                        "etiqueta": f"TERRENO ({med[2]} m²)",
+                        "cx": med[3],
+                        "cy": med[4]
+                    })
+
+            polis_const = []
+            meds_const = []
+            for p_raw, _ in figs_const:
+                med = evaluar_geometria_shapely(p_raw, factor_escala)
+                if med:
+                    polis_const.append(med[6])
+                    meds_const.append(med)
+                    todas_x.extend([p[0] for p in med[5]])
+                    todas_y.extend([p[1] for p in med[5]])
+
+            if polis_terreno and polis_const:
+                area_terreno_total = round(unary_union(polis_terreno).area, 2)
+                area_construida_total = round(unary_union(polis_const).area, 2)
+                area_libre_m2 = round(max(area_terreno_total - area_construida_total, 0), 2)
+                porcentaje_libre = round((area_libre_m2 / area_terreno_total) * 100, 1)
+                cos_ocupado = round(area_construida_total / area_terreno_total, 2)
+
+                regla_al = normas_activas.get("AREA_LIBRE", {"area_min": 25.0, "articulo": "PMDU Edomex"})
+                min_libre_pct = regla_al["area_min"]
+                cumple_al = porcentaje_libre >= min_libre_pct
+
+                resultados.append({
+                    "capa": "ÁREA LIBRE / COS",
+                    "medidas": f"Libre: {porcentaje_libre}% ({area_libre_m2} m²) | COS: {cos_ocupado}",
+                    "cumple": cumple_al,
+                    "detalle": f"Terreno: {area_terreno_total} m² | Desplante: {area_construida_total} m² | Exigido: ≥ {min_libre_pct}% libre ({regla_al['articulo']})"
+                })
+
+                for med in meds_const:
+                    poligonos_svg.append({
+                        "puntos": med[5],
+                        "cumple": cumple_al,
+                        "tipo": "normal",
+                        "etiqueta": f"DESPLANTE ({med[2]} m²)",
+                        "cx": med[3],
+                        "cy": med[4]
+                    })
 
         svg_code = generar_svg(poligonos_svg, todas_x, todas_y)
         return resultados, svg_code, nombre_unidad
@@ -297,6 +352,17 @@ def generar_svg(poligonos, todas_x, todas_y):
     for poli in poligonos:
         pts_mapeados = [mapear(x, y) for x, y in poli["puntos"]]
         pts_str = " ".join(f"{px},{py}" for px, py in pts_mapeados)
+        cx, cy = mapear(poli["cx"], poli["cy"])
+
+        if poli.get("tipo") == "terreno":
+            elementos.append(
+                f'<polygon points="{pts_str}" fill="rgba(245, 184, 0, 0.05)" stroke="#F5B800" stroke-width="2.5" stroke-dasharray="8 5" />'
+            )
+            elementos.append(
+                f'<text x="{cx}" y="{cy - 18}" fill="#F5B800" font-size="11" font-weight="bold" '
+                f'text-anchor="middle" font-family="Segoe UI, sans-serif">{poli["etiqueta"]}</text>'
+            )
+            continue
 
         color_borde = "#2ECC71" if poli["cumple"] else "#E74C3C"
         color_relleno = "rgba(46, 204, 113, 0.18)" if poli["cumple"] else "rgba(231, 76, 60, 0.22)"
@@ -305,7 +371,6 @@ def generar_svg(poligonos, todas_x, todas_y):
             f'<polygon points="{pts_str}" fill="{color_relleno}" stroke="{color_borde}" stroke-width="3" />'
         )
 
-        cx, cy = mapear(poli["cx"], poli["cy"])
         estado_txt = "OK" if poli["cumple"] else "RECHAZADO"
 
         elementos.append(

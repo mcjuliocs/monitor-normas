@@ -293,6 +293,22 @@
                 {% endfor %}
             </select>
 
+            <label class="field-label">Capa de Terreno / Predio (COS):</label>
+            <select name="capa_terreno">
+                <option value="">-- Ignorar --</option>
+                {% for capa in capas_disponibles %}
+                <option value="{{ capa }}" {% if capa == capa_terreno %}selected{% endif %}>{{ capa }}</option>
+                {% endfor %}
+            </select>
+
+            <label class="field-label">Capa de Desplante Construido:</label>
+            <select name="capa_const">
+                <option value="">-- Ignorar --</option>
+                {% for capa in capas_disponibles %}
+                <option value="{{ capa }}" {% if capa == capa_const %}selected{% endif %}>{{ capa }}</option>
+                {% endfor %}
+            </select>
+
             <label class="field-label">Unidades del Dibujo:</label>
             <select name="escala_manual">
                 <option value="auto" {% if escala_manual == 'auto' %}selected{% endif %}>Automático (Según CAD)</option>
@@ -310,6 +326,7 @@
             <strong style="color: var(--amarillo);">Reglas Vigentes (SQLite):</strong><br>
             • Cajón: {{ normas_vigentes['ESTACIONAMIENTO']['ancho_min'] }}m x {{ normas_vigentes['ESTACIONAMIENTO']['largo_min'] }}m<br>
             • Habitación: {{ normas_vigentes['HABITACIONES']['area_min'] }} m²<br><br>
+            • Área Libre mín.: {{ normas_vigentes['AREA_LIBRE']['area_min'] }}%<br><br>
 
             <form method="POST" style="margin-bottom: 6px;">
                 <input type="hidden" name="accion" value="vigilar">
