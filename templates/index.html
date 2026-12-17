@@ -276,6 +276,13 @@
         <form method="POST" class="box-panel">
             <input type="hidden" name="accion" value="mapear">
             <input type="hidden" name="archivo_actual" value="{{ archivo_actual }}">
+            
+            <label class="field-label">Municipio / Uso de Suelo (Google Sheets):</label>
+            <select name="municipio" onchange="this.form.submit()">
+                {% for muni in lista_municipios %}
+                <option value="{{ muni }}" {% if muni == municipio_actual %}selected{% endif %}>{{ muni }}</option>
+                {% endfor %}
+            </select>
 
             <label class="field-label">Capa de Estacionamientos:</label>
             <select name="capa_estac">
@@ -319,14 +326,15 @@
 
 
             <button type="submit" class="btn-auditar btn-secundario">EJECUTAR AUDITORÍA</button>
-        </form>
-        {% endif %}
+        
+            {% endif %}
 
-        <div class="norma-badge">
-            <strong style="color: var(--amarillo);">Reglas Vigentes (SQLite):</strong><br>
-            • Cajón: {{ normas_vigentes['ESTACIONAMIENTO']['ancho_min'] }}m x {{ normas_vigentes['ESTACIONAMIENTO']['largo_min'] }}m<br>
-            • Habitación: {{ normas_vigentes['HABITACIONES']['area_min'] }} m²<br><br>
-            • Área Libre mín.: {{ normas_vigentes['AREA_LIBRE']['area_min'] }}%<br><br>
+            <div class="norma-badge">
+                <strong style="color: var(--amarillo);">Normativa Activa (Sheets):</strong><br>
+                <span style="color: var(--texto-claro); font-weight: 600;">{{ municipio_actual }}</span><br>
+                • Cajón: {{ normas_vigentes['ESTACIONAMIENTO']['ancho_min'] }}m x {{ normas_vigentes['ESTACIONAMIENTO']['largo_min'] }}m<br>
+                • Habitación: {{ normas_vigentes['HABITACIONES']['area_min'] }} m²<br>
+                • Área Libre mín.: {{ normas_vigentes['AREA_LIBRE']['area_min'] }}%
 
             <form method="POST" style="margin-bottom: 6px;">
                 <input type="hidden" name="accion" value="vigilar">
@@ -382,6 +390,7 @@
                 </div>
             {% else %}
                 <form method="POST" action="/descargar_pdf" style="margin-bottom: 20px;">
+                    <input type="hidden" name="municipio" value="{{ municipio_actual }}">
                     <input type="hidden" name="archivo_actual" value="{{ archivo_actual }}">
                     <input type="hidden" name="capa_estac" value="{{ capa_estac }}">
                     <input type="hidden" name="capa_hab" value="{{ capa_hab }}">

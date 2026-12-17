@@ -12,11 +12,80 @@ import sqlite3
 import subprocess
 import tempfile
 import ezdxf
+import csv
+import requests
 from shapely.geometry import Polygon, LineString, MultiPoint
 from shapely.ops import polygonize, unary_union
 
 DB_NAME = 'auditorias.db'
 RUTA_ODA = r"C:\Program Files\ODA\ODAFileConverter 27.11.0\ODAFileConverter.exe"
+
+URL_GOOGLE_SHEETS_CSV = "https://docs.google.com/spreadsheets/d/1vaqjunOuSFjsg6GrF8q-C6DgEtGnpZiiEwy2tzW2tDQ/export?format=csv"
+
+def obtener_catalogo_municipios():
+    """Descarga el catálogo de reglas por municipio desde Google Sheets con respaldo local."""
+    respaldo = {
+        "Estado de México (Base General)": {
+            "ESTACIONAMIENTO": {"ancho_min": 2.50, "largo_min": 5.00, "area_min": 0.0, "articulo": "Art. 142 - Cajones mínimos"},
+            "HABITACIONES": {"ancho_min": 0.0, "largo_min": 0.0, "area_min": 9.00, "articulo": "Art. 89 - Habitabilidad mínima"},
+            "AREA_LIBRE": {"ancho_min": 0.0, "largo_min": 0.0, "area_min": 25.0, "articulo": "Libro Quinto Edomex - Área Libre"}
+        }
+    }
+
+    if not URL_GOOGLE_SHEETS_CSV.startswith("http"):
+        return respaldo
+
+    try:
+        resp = requests.get(URL_GOOGLE_SHEETS_CSV, timeout=8)
+        resp.raise_for_status()
+        resp.encoding = 'utf-8-sig'
+        lector = csv.DictReader(io.StringIO(resp.text))
+        catalogo = {}
+
+        for fila in lector:
+            fila_limpia = {k.strip(): v.strip() for k, v in fila.items() if k}
+            muni = fila.get('municipio', '')
+            if not muni:
+                continue
+
+            ancho_c = float(fila_limpia['ancho_cajon'].replace('%', '').strip())
+            largo_c = float(fila_limpia['largo_cajon'].replace('%', '').strip())
+            area_h = float(fila_limpia['area_habitacion'].replace('%', '').strip())
+            area_l = float(fila_limpia['area_libre_pct'].replace('%', '').strip())
+
+            catalogo[muni] = {
+                "ESTACIONAMIENTO": {
+                    "ancho_min": ancho_c,
+                    "largo_min": largo_c,
+                    "area_min": 0.0,
+                    "articulo": fila_limpia.get('art_cajon') or 'Normativa Municipal'
+                },
+                "HABITACIONES": {
+                    "ancho_min": 0.0,
+                    "largo_min": 0.0,
+                    "area_min": area_h,
+                    "articulo": fila_limpia.get('art_hab') or 'Normativa Municipal'
+                },
+                "AREA_LIBRE": {
+                    "ancho_min": 0.0,
+                    "largo_min": 0.0,
+                    "area_min": area_l,
+                    "articulo": fila_limpia.get('art_libre') or 'PMDU Municipal'
+                }
+            }
+        return catalogo if catalogo else respaldo
+    except Exception as e:
+        print("⚠️ ERROR LEYENDO GOOGLE SHEETS:", e)
+        return respaldo
+
+def obtener_normas_vigentes(municipio_seleccionado=""):
+    """Devuelve las reglas exactas del municipio elegido desde Google Sheets."""
+    catalogo = obtener_catalogo_municipios()
+    if municipio_seleccionado in catalogo:
+        return catalogo[municipio_seleccionado]
+    primer_muni = next(iter(catalogo))
+    return catalogo[primer_muni]
+
 
 def asegurar_archivo_dxf(ruta_archivo):
     """Si el archivo es .dwg, usa ODA en Windows; en Linux/Render pide convertir a .dxf."""
@@ -63,28 +132,6 @@ def detectar_factor_escala(doc):
     elif insunits == 6:
         return 1.0, "Metros (m)"
     return 1.0, "Sin unidad definida (Asumido: Metros)"
-
-def obtener_normas_vigentes():
-    normas = {
-        "ESTACIONAMIENTO": {"ancho_min": 2.50, "largo_min": 5.00, "area_min": 0.0, "articulo": "Art. 142 - Cajones mínimos"},
-        "HABITACIONES": {"ancho_min": 0.0, "largo_min": 0.0, "area_min": 9.00, "articulo": "Art. 89 - Habitabilidad mínima"},
-        "AREA_LIBRE": {"ancho_min": 0.0, "largo_min": 0.0, "area_min": 25.0, "articulo": "PMDU / Libro Quinto - Área Libre mínima (%)"}
-    }
-    try:
-        conn = sqlite3.connect(DB_NAME)
-        conn.row_factory = sqlite3.Row
-        filas = conn.execute('SELECT * FROM reglas_normativas').fetchall()
-        conn.close()
-        for f in filas:
-            normas[f['tipo']] = {
-                "ancho_min": f['ancho_min'],
-                "largo_min": f['largo_min'],
-                "area_min": f['area_min'],
-                "articulo": f['articulo']
-            }
-    except Exception:
-        pass
-    return normas
 
 def obtener_capas_dxf(ruta_archivo):
     ruta_dxf, carpeta_temp = asegurar_archivo_dxf(ruta_archivo)
@@ -202,8 +249,8 @@ def extraer_poligonos_de_capa(msp, capa_objetivo):
 
     return poligonos_encontrados
 
-def auditar_plano(ruta_archivo, capa_estac="", capa_hab="", capa_terreno="", capa_const="", escala_manual="auto"):
-    normas_activas = obtener_normas_vigentes()
+def auditar_plano(ruta_archivo, capa_estac="", capa_hab="", capa_terreno="", capa_const="", escala_manual="auto", municipio=""):
+    normas_activas = obtener_normas_vigentes(municipio)
     ruta_dxf, carpeta_temp = asegurar_archivo_dxf(ruta_archivo)
 
     try:
@@ -402,12 +449,12 @@ def generar_svg(poligonos, todas_x, todas_y):
     '''
     return svg
 
-def generar_reporte_pdf(ruta_archivo, capa_estac="", capa_hab="", capa_terreno="", capa_const="", escala_manual="auto"):
+def generar_reporte_pdf(ruta_archivo, capa_estac="", capa_hab="", capa_terreno="", capa_const="", escala_manual="auto", municipio=""):
     """Genera un Dictamen Técnico en PDF en memoria con resumen, dibujo 2D y artículos legales."""
     resultados, _, nombre_unidad = auditar_plano(
         ruta_archivo, capa_estac, capa_hab, capa_terreno, capa_const, escala_manual
     )
-    normas_activas = obtener_normas_vigentes()
+    normas_activas = obtener_normas_vigentes(municipio)
     ruta_dxf, carpeta_temp = asegurar_archivo_dxf(ruta_archivo)
 
     poligonos_pdf = []
