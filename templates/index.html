@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CAD Auditor — Normativa Edomex</title>
+    <title>PlanoCheck — Auditoría y Normativa Arquitectónica</title>
     <style>
         :root {
             --gris-fondo: #2B2D30;
@@ -27,7 +27,7 @@
         }
 
         .sidebar {
-            width: 320px;
+            width: 330px;
             background-color: var(--negro);
             padding: 24px;
             display: flex;
@@ -35,43 +35,83 @@
             border-right: 3px solid var(--amarillo);
         }
 
-        .brand {
-            font-size: 1.4rem;
-            font-weight: 800;
-            color: var(--amarillo);
-            letter-spacing: 0.5px;
-            margin-bottom: 6px;
+        .logo-container {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 24px;
+            padding-bottom: 18px;
+            border-bottom: 1px solid #2B2D30;
         }
 
-        .subtitle {
-            font-size: 0.85rem;
+        .brand-title {
+            font-size: 1.45rem;
+            font-weight: 800;
+            color: var(--amarillo);
+            line-height: 1.1;
+            letter-spacing: -0.3px;
+        }
+
+        .brand-title span {
+            color: var(--texto-claro);
+            font-weight: 700;
+        }
+
+        .brand-sub {
+            font-size: 0.62rem;
             color: var(--texto-tenue);
-            margin-bottom: 30px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            margin-top: 4px;
+            line-height: 1.25;
         }
 
         .section-title {
-            font-size: 0.9rem;
+            font-size: 0.85rem;
             text-transform: uppercase;
             color: var(--amarillo);
             font-weight: 700;
-            margin-bottom: 12px;
+            margin-bottom: 10px;
             letter-spacing: 1px;
         }
 
-        .upload-box {
+        .box-panel {
             background-color: var(--gris-panel);
-            border: 2px dashed var(--amarillo);
+            border: 1px solid #4A4D52;
             border-radius: 8px;
-            padding: 20px;
-            text-align: center;
+            padding: 16px;
             margin-bottom: 20px;
+        }
+
+        .upload-box {
+            border: 2px dashed var(--amarillo);
+            text-align: center;
         }
 
         input[type="file"] {
             width: 100%;
             color: var(--texto-claro);
             font-size: 0.85rem;
-            margin-bottom: 15px;
+            margin-bottom: 14px;
+        }
+
+        label.field-label {
+            display: block;
+            font-size: 0.8rem;
+            color: var(--texto-claro);
+            margin-bottom: 5px;
+            font-weight: 600;
+        }
+
+        select {
+            width: 100%;
+            padding: 8px 10px;
+            background-color: var(--negro);
+            color: var(--texto-claro);
+            border: 1px solid var(--amarillo);
+            border-radius: 5px;
+            margin-bottom: 14px;
+            font-size: 0.85rem;
         }
 
         .btn-auditar {
@@ -80,14 +120,25 @@
             color: var(--negro);
             font-weight: 800;
             border: none;
-            padding: 12px;
+            padding: 11px;
             border-radius: 6px;
             cursor: pointer;
-            font-size: 0.95rem;
+            font-size: 0.9rem;
             transition: background 0.2s;
         }
 
         .btn-auditar:hover { background-color: var(--amarillo-hover); }
+
+        .btn-secundario {
+            background-color: transparent;
+            color: var(--amarillo);
+            border: 2px solid var(--amarillo);
+        }
+
+        .btn-secundario:hover {
+            background-color: var(--amarillo);
+            color: var(--negro);
+        }
 
         .norma-badge {
             margin-top: auto;
@@ -149,7 +200,7 @@
             margin-bottom: 12px;
         }
 
-        .capa-name { font-weight: 700; font-size: 1.1rem; color: var(--amarillo); }
+        .capa-name { font-weight: 700; font-size: 1.05rem; color: var(--amarillo); }
 
         .status-pill {
             padding: 4px 10px;
@@ -161,7 +212,7 @@
         .status-pill.ok { background: rgba(46, 204, 113, 0.2); color: var(--verde-ok); }
         .status-pill.fail { background: rgba(231, 76, 60, 0.2); color: var(--rojo-err); }
 
-        .medida { font-size: 1.25rem; font-weight: 700; margin-bottom: 8px; }
+        .medida { font-size: 1.2rem; font-weight: 700; margin-bottom: 8px; }
         .detalle { font-size: 0.85rem; color: var(--texto-tenue); }
 
         table {
@@ -198,19 +249,80 @@
 <body>
 
     <aside class="sidebar">
-        <div class="brand">📐 CAD AUDITOR</div>
-        <div class="subtitle">Verificación Automática de Planos</div>
+        <div class="logo-container">
+            <svg width="56" height="44" viewBox="0 0 110 85" fill="none" xmlns="http://w3.org" style="flex-shrink: 0;">
+                <polygon points="50,18 90,42 50,66 10,42" stroke="#EAEAEA" stroke-width="3" fill="rgba(255,255,255,0.03)"/>
+                <line x1="30" y1="30" x2="70" y2="54" stroke="#A0A4AB" stroke-width="1.5" stroke-dasharray="4 3"/>
+                <line x1="70" y1="30" x2="30" y2="54" stroke="#A0A4AB" stroke-width="1.5" stroke-dasharray="4 3"/>
+                <line x1="5" y1="39" x2="55" y2="69" stroke="#EAEAEA" stroke-width="2.5"/>
+                <line x1="45" y1="69" x2="95" y2="39" stroke="#EAEAEA" stroke-width="2.5"/>
+                <path d="M40 36 L54 50 L86 14 L94 22 L54 66 L32 44 Z" fill="#F5B800" stroke="#121314" stroke-width="3" stroke-linejoin="round"/>
+            </svg>
+            <div>
+                <div class="brand-title">Plano<span>Check</span></div>
+                <div class="brand-sub">AUDITORÍA Y NORMATIVA ARQUITECTÓNICA</div>
+            </div>
+        </div>
 
-        <div class="section-title">1. Cargar Plano (.DXF)</div>
-        <form method="POST" enctype="multipart/form-data" class="upload-box">
-            <input type="file" name="plano" accept=".dxf" required>
-            <button type="submit" class="btn-auditar">AUDITAR PLANO</button>
+        <div class="section-title">1. Cargar Plano (.DWG / .DXF)</div>
+        <form method="POST" enctype="multipart/form-data" class="box-panel upload-box">
+            <input type="hidden" name="accion" value="subir">
+            <input type="file" name="plano" accept=".dwg,.dxf" required>
+            <button type="submit" class="btn-auditar">LEER CAPAS DEL PLANO</button>
         </form>
 
+        {% if capas_disponibles %}
+        <div class="section-title">2. Mapear Capas Detectadas</div>
+        <form method="POST" class="box-panel">
+            <input type="hidden" name="accion" value="mapear">
+            <input type="hidden" name="archivo_actual" value="{{ archivo_actual }}">
+
+            <label class="field-label">Capa de Estacionamientos:</label>
+            <select name="capa_estac">
+                <option value="">-- Ignorar --</option>
+                {% for capa in capas_disponibles %}
+                <option value="{{ capa }}" {% if capa == capa_estac %}selected{% endif %}>{{ capa }}</option>
+                {% endfor %}
+            </select>
+
+            <label class="field-label">Capa de Habitaciones:</label>
+            <select name="capa_hab">
+                <option value="">-- Ignorar --</option>
+                {% for capa in capas_disponibles %}
+                <option value="{{ capa }}" {% if capa == capa_hab %}selected{% endif %}>{{ capa }}</option>
+                {% endfor %}
+            </select>
+
+            <label class="field-label">Unidades del Dibujo:</label>
+            <select name="escala_manual">
+                <option value="auto" {% if escala_manual == 'auto' %}selected{% endif %}>Automático (Según CAD)</option>
+                <option value="m" {% if escala_manual == 'm' %}selected{% endif %}>Metros (1 unidad = 1m)</option>
+                <option value="cm" {% if escala_manual == 'cm' %}selected{% endif %}>Centímetros (÷100)</option>
+                <option value="mm" {% if escala_manual == 'mm' %}selected{% endif %}>Milímetros (÷1000)</option>
+            </select>
+
+
+            <button type="submit" class="btn-auditar btn-secundario">EJECUTAR AUDITORÍA</button>
+        </form>
+        {% endif %}
+
         <div class="norma-badge">
-            <strong>Base Normativa Activa:</strong><br>
-            Libro Quinto — Estado de México<br>
-            <em>Bot Vigilante: En espera</em>
+            <strong style="color: var(--amarillo);">Reglas Vigentes (SQLite):</strong><br>
+            • Cajón: {{ normas_vigentes['ESTACIONAMIENTO']['ancho_min'] }}m x {{ normas_vigentes['ESTACIONAMIENTO']['largo_min'] }}m<br>
+            • Habitación: {{ normas_vigentes['HABITACIONES']['area_min'] }} m²<br><br>
+
+            <form method="POST" style="margin-bottom: 6px;">
+                <input type="hidden" name="accion" value="vigilar">
+                <button type="submit" class="btn-auditar" style="padding: 8px; font-size: 0.78rem;">
+                    🤖 REVISAR GACETA / PDF
+                </button>
+            </form>
+            <form method="POST">
+                <input type="hidden" name="accion" value="restaurar_norma">
+                <button type="submit" class="btn-auditar btn-secundario" style="padding: 6px; font-size: 0.72rem;">
+                    Restaurar Norma Base
+                </button>
+            </form>
         </div>
     </aside>
 
@@ -226,11 +338,30 @@
             </div>
         {% endif %}
 
+        {% if alerta_vigilante %}
+            <div class="empty-state" style="border-left-color: {{ 'var(--rojo-err)' if alerta_vigilante.cambio else 'var(--verde-ok)' }};">
+                <strong>{{ alerta_vigilante.mensaje }}</strong>
+                {% if alerta_vigilante.actualizaciones %}
+                    <ul style="margin-top: 8px; margin-left: 20px; font-size: 0.9rem;">
+                        {% for act in alerta_vigilante.actualizaciones %}
+                            <li>{{ act }}</li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+            </div>
+        {% endif %}
+
         {% if resultados is not none %}
-            <h2 class="section-title" style="margin-bottom: 16px;">Resultados para: {{ archivo_actual }}</h2>
+            <h2 class="section-title" style="margin-bottom: 16px;">
+                Resultados para: {{ archivo_actual }}
+                {% if unidad_detectada %}
+                    <span style="color: var(--texto-tenue); font-size: 0.8rem;">[Escala: {{ unidad_detectada }}]</span>
+                {% endif %}
+            </h2>
+
             {% if resultados|length == 0 %}
                 <div class="empty-state">
-                    No se detectaron polilíneas cerradas en las capas <strong>ESTACIONAMIENTO</strong> o <strong>HABITACIONES</strong>.
+                    No se encontraron elementos válidos en las capas seleccionadas. Usa el panel <strong>2. Mapear Capas Detectadas</strong> a la izquierda para elegir qué capas del plano corresponden a Estacionamiento y Habitaciones.
                 </div>
             {% else %}
                 <div class="grid-resultados">
@@ -250,7 +381,7 @@
             {% endif %}
         {% else %}
             <div class="empty-state">
-                👈 Sube tu archivo <strong>plano_proyecto.dxf</strong> en el panel izquierdo para ejecutar la auditoría geométrica.
+                👈 Sube tu archivo <strong>.DWG</strong> o <strong>.DXF</strong> en el panel izquierdo. El sistema detectará sus capas y escala automáticamente.
             </div>
         {% endif %}
 

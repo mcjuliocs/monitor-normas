@@ -3,7 +3,8 @@ import sqlite3
 from datetime import datetime
 from flask import Flask, render_template, request
 from werkzeug.utils import secure_filename
-from auditor import auditar_plano
+from auditor import auditar_plano, obtener_capas_dxf, obtener_normas_vigentes
+from vigilante_normas import ejecutar_vigilancia_y_actualizar
 
 app = Flask(__name__)
 app.config['UPLOAD_FOLDER'] = 'uploads'
@@ -12,9 +13,9 @@ os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 DB_NAME = 'auditorias.db'
 
 def init_db():
-    """Crea la base de datos SQLite automáticamente si no existe."""
     conn = sqlite3.connect(DB_NAME)
     cursor = conn.cursor()
+    
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS historial (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -25,6 +26,29 @@ def init_db():
             rechazados INTEGER
         )
     ''')
+
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS reglas_normativas (
+            tipo TEXT PRIMARY KEY,
+            ancho_min REAL,
+            largo_min REAL,
+            area_min REAL,
+            articulo TEXT,
+            ultima_actualizacion TEXT
+        )
+    ''')
+
+    cursor.execute('SELECT COUNT(*) FROM reglas_normativas')
+    if cursor.fetchone()[0] == 0:
+        fecha_init = datetime.now().strftime("%Y-%m-%d %H:%M")
+        cursor.executemany(
+            'INSERT INTO reglas_normativas VALUES (?, ?, ?, ?, ?, ?)',
+            [
+                ('ESTACIONAMIENTO', 2.50, 5.00, 0.0, 'Art. 142 - Cajones mínimos', fecha_init),
+                ('HABITACIONES', 0.0, 0.0, 9.00, 'Art. 89 - Habitabilidad mínima', fecha_init)
+            ]
+        )
+
     conn.commit()
     conn.close()
 
@@ -33,26 +57,68 @@ def index():
     resultados = None
     svg_plano = None
     archivo_actual = None
+    capas_disponibles = []
+    capa_estac = ""
+    capa_hab = ""
+    escala_manual = "auto"
+    unidad_detectada = ""
     error = None
+    alerta_vigilante = None
 
     if request.method == 'POST':
-        if 'plano' not in request.files:
-            error = "No se seleccionó ningún archivo."
-        else:
-            file = request.files['plano']
-            if file.filename == '':
-                error = "El archivo no tiene nombre."
-            elif not file.filename.lower().endswith('.dxf'):
-                error = "Solo se permiten archivos con extensión .dxf"
+        accion = request.form.get('accion', 'subir')
+
+        if accion == 'vigilar':
+            if os.path.exists("norma_v1.pdf") and os.path.exists("norma_v2.pdf"):
+                alerta_vigilante = ejecutar_vigilancia_y_actualizar("norma_v1.pdf", "norma_v2.pdf")
             else:
-                filename = secure_filename(file.filename)
-                ruta_temporal = os.path.join(app.config['UPLOAD_FOLDER'], filename)
-                file.save(ruta_temporal)
+                error = "No se encontraron los archivos norma_v1.pdf y norma_v2.pdf en la carpeta."
+
+        elif accion == 'restaurar_norma':
+            conn = sqlite3.connect(DB_NAME)
+            fecha_hoy = datetime.now().strftime("%Y-%m-%d %H:%M")
+            conn.execute('UPDATE reglas_normativas SET ancho_min = 2.50, largo_min = 5.00, ultima_actualizacion = ? WHERE tipo = "ESTACIONAMIENTO"', (fecha_hoy,))
+            conn.execute('UPDATE reglas_normativas SET area_min = 9.00, ultima_actualizacion = ? WHERE tipo = "HABITACIONES"', (fecha_hoy,))
+            conn.commit()
+            conn.close()
+            alerta_vigilante = {"cambio": False, "mensaje": "🔄 Reglas restauradas a los valores iniciales (Ancho 2.50m / Área 9.00m²)."}
+
+        elif accion == 'subir':
+            file = request.files.get('plano')
+            if not file or file.filename == '':
+                error = "No se seleccionó ningún archivo."
+            elif not file.filename.lower().endswith(('.dxf', '.dwg')):
+                error = "Solo se permiten archivos AutoCAD con extensión .dwg o .dxf"
+            else:
+                archivo_actual = secure_filename(file.filename)
+                ruta_archivo = os.path.join(app.config['UPLOAD_FOLDER'], archivo_actual)
+                file.save(ruta_archivo)
 
                 try:
-                    resultados, svg_plano = auditar_plano(ruta_temporal)
-                    archivo_actual = filename
+                    capas_disponibles, capa_estac, capa_hab, unidad_detectada = obtener_capas_dxf(ruta_archivo)
+                except Exception as e:
+                    error = f"Error al procesar el archivo CAD: {str(e)}"
 
+        elif accion == 'mapear':
+            archivo_actual = request.form.get('archivo_actual')
+            capa_estac = request.form.get('capa_estac', '')
+            capa_hab = request.form.get('capa_hab', '')
+            escala_manual = request.form.get('escala_manual', 'auto')
+            ruta_archivo = os.path.join(app.config['UPLOAD_FOLDER'], archivo_actual)
+
+            if os.path.exists(ruta_archivo):
+                capas_disponibles, _, _, unidad_detectada = obtener_capas_dxf(ruta_archivo)
+            else:
+                error = "El archivo temporal expiró. Por favor súbelo de nuevo."
+
+        if archivo_actual and not error and accion in ['subir', 'mapear']:
+            ruta_archivo = os.path.join(app.config['UPLOAD_FOLDER'], archivo_actual)
+            try:
+                resultados, svg_plano, unidad_detectada = auditar_plano(
+                    ruta_archivo, capa_estac, capa_hab, escala_manual
+                )
+
+                if len(resultados) > 0:
                     aprobados = sum(1 for r in resultados if r['cumple'])
                     rechazados = len(resultados) - aprobados
                     fecha_actual = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -61,30 +127,37 @@ def index():
                     cursor = conn.cursor()
                     cursor.execute(
                         'INSERT INTO historial (archivo, fecha, total_elementos, aprobados, rechazados) VALUES (?, ?, ?, ?, ?)',
-                        (filename, fecha_actual, len(resultados), aprobados, rechazados)
+                        (archivo_actual, fecha_actual, len(resultados), aprobados, rechazados)
                     )
                     conn.commit()
                     conn.close()
-                except Exception as e:
-                    error = f"Error al leer el plano DXF: {str(e)}"
-                finally:
-                    if os.path.exists(ruta_temporal):
-                        os.remove(ruta_temporal)
+            except Exception as e:
+                error = f"Error al auditar geometría: {str(e)}"
 
     conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     historial = conn.execute('SELECT * FROM historial ORDER BY id DESC LIMIT 5').fetchall()
     conn.close()
 
+    normas_vigentes = obtener_normas_vigentes()
+
     return render_template(
         'index.html',
         resultados=resultados,
         svg_plano=svg_plano,
         archivo_actual=archivo_actual,
+        capas_disponibles=capas_disponibles,
+        capa_estac=capa_estac,
+        capa_hab=capa_hab,
+        escala_manual=escala_manual,
+        unidad_detectada=unidad_detectada,
         historial=historial,
+        normas_vigentes=normas_vigentes,
+        alerta_vigilante=alerta_vigilante,
         error=error
     )
 
+init_db()
+
 if __name__ == '__main__':
-    init_db()
     app.run(debug=True)
