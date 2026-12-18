@@ -390,13 +390,13 @@
                 </div>
             {% else %}
                 <form method="POST" action="/descargar_pdf" style="margin-bottom: 20px;">
-                    <input type="hidden" name="municipio" value="{{ municipio_actual }}">
                     <input type="hidden" name="archivo_actual" value="{{ archivo_actual }}">
                     <input type="hidden" name="capa_estac" value="{{ capa_estac }}">
                     <input type="hidden" name="capa_hab" value="{{ capa_hab }}">
                     <input type="hidden" name="capa_terreno" value="{{ capa_terreno }}">
                     <input type="hidden" name="capa_const" value="{{ capa_const }}">
                     <input type="hidden" name="escala_manual" value="{{ escala_manual }}">
+                    <input type="hidden" name="municipio" value="{{ municipio_actual }}">
                     <button type="submit" class="btn-auditar" style="width: auto; padding: 10px 20px;">
                         📄 DESCARGAR DICTAMEN TÉCNICO (PDF)
                     </button>
